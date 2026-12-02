@@ -1,32 +1,11 @@
+import { SCORE_TO_WIN } from "./endGame.js";
+
+const TIME_LIMIT = 60; // Duración del nivel en segundos
+const MAX_COINS = 5;
+
 export class InfiniteBackgroundScene extends Phaser.Scene {
   constructor() {
     super({ key: "InfiniteBackgroundScene" });
-
-    // Referencias a objetos y variables necesarias
-    this.backgroundTile = null;
-    this.player = null;
-    this.obstacles = null;
-    this.slowObstacles = null; 
-    this.leafObstacles = null;
-    this.coins = null;
-    this.cursors = null;
-
-    // Variables de estado
-    this.score = 0;
-    this.scoreText = null;
-
-    // Control del tiempo
-    this.timer = null;         
-    this.timerText = null;
-    this.timeLimit = 60;       
-    this.firstThird = Math.floor(this.timeLimit / 3);
-    this.secondThird = Math.floor((2 * this.timeLimit) / 3);
-    this.slowObstaclesCreated = false;
-    this.secondMechanicActive = false;
-
-    this.speedScreen = 0.2;
-    this.maxCoins = 5;
-    this.backgroundInfinite = null
   }
 
   preload() {
@@ -34,14 +13,12 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
     this.load.image("obstacle", "assets/Gota.png");
     this.load.image("coin", "assets/Bellota_Burbuja.png");
     this.load.image("background2", "assets/Fondo2.jpg");
-    this.load.image("background3", "assets/Fondo3F.png");
-    this.load.image("heart", "assets/Face.png"); 
+    this.load.image("heart", "assets/Face.png");
     this.load.audio("audio_lvl_2", "sounds/sound-level2.mp3");
     this.load.audio("coinSound", "sounds/Itemcollectable.mp3"); // Sonido para recoger moneda
     this.load.audio("hitSound", "sounds/Golpe.mp3"); // Sonido para golpe
-    this.load.audio("muerte", "sounds/Muerte.mp3"); // Sonido para caundo muere
 
-    // Carga adicional para el obstáculo lento
+    // Obstáculos de las fases 2 y 3
     this.load.image("slowObstacle", "assets/Ramita.png");
     this.load.image("leafObstacle", "assets/Hoja.png");
     this.load.spritesheet("Fly_Antonia", "assets/Fly_Antonia.png", {
@@ -50,56 +27,59 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
     });
   }
 
+  // init() se ejecuta en cada inicio de la escena, así que aquí se reinicia
+  // todo el estado de la partida (el constructor solo corre una vez).
   init(data) {
-    this.lives = data.lives || 0; // Asegúrate de manejar un valor por defecto
-    console.log("Vidas recibidas en InfiniteBackgroundScene:", this.lives);
-  }
-
-  shutdown() {
-    this.time.removeAllEvents(); // Detener todos los temporizadores
+    this.lives = data.lives || 1;
+    this.score = 0;
+    this.timeLimit = TIME_LIMIT;
+    this.firstThird = Math.floor(TIME_LIMIT / 3);
+    this.secondThird = Math.floor((2 * TIME_LIMIT) / 3);
+    this.leafObstaclesActive = false;
+    this.slowObstaclesActive = false;
+    this.speedScreen = 0.2;
+    this.isOver = false;
   }
 
   create() {
     this.sound.stopAll();
     // Música de fondo
-    this.intro = this.sound.add("audio_lvl_2", { loop: true });
-    this.intro.play();
-    //Musica de interacciones
+    this.music = this.sound.add("audio_lvl_2", { loop: true });
+    this.music.play();
+    // Sonidos de interacción
     this.coinSound = this.sound.add("coinSound");
     this.hitSound = this.sound.add("hitSound");
-    this.muerte = this.sound.add("muerte");
-    this.backgroundInfinite = "background2"
-    // Fondo infinito
-    this.backgroundTile = this.add.tileSprite(
-      0,
-      0,
-      this.sys.canvas.width,
-      this.sys.canvas.height,
-      this.backgroundInfinite
-    );
-    this.backgroundTile.setOrigin(0, 0);
 
-    // Animación de vuelo
-    this.anims.create({
-      key: "fly",
-      frames: this.anims.generateFrameNumbers("Fly_Antonia", {
-        start: 0,
-        end: 14,
-      }),
-      frameRate: 6,
-      repeat: -1,
-    });
-  
+    const { width, height } = this.scale;
+
+    // Fondo infinito
+    this.backgroundTile = this.add
+      .tileSprite(0, 0, width, height, "background2")
+      .setOrigin(0, 0);
+
+    // Animación de vuelo (compartida con endGame)
+    if (!this.anims.exists("fly")) {
+      this.anims.create({
+        key: "fly",
+        frames: this.anims.generateFrameNumbers("Fly_Antonia", {
+          start: 0,
+          end: 14,
+        }),
+        frameRate: 6,
+        repeat: -1,
+      });
+    }
+
     // Jugador
     this.player = this.physics.add
-      .sprite(this.sys.canvas.width / 2, this.sys.canvas.height - 200, "Fly_Antonia")
+      .sprite(width / 2, height - 200, "Fly_Antonia")
       .setScale(0.5);
     this.player.setCollideWorldBounds(true);
     this.player.play("fly", true);
 
     // Grupos de obstáculos y monedas
     this.obstacles = this.physics.add.group();
-    this.slowObstacles = this.physics.add.group(); 
+    this.slowObstacles = this.physics.add.group();
     this.leafObstacles = this.physics.add.group();
     this.coins = this.physics.add.group();
 
@@ -139,24 +119,19 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
       this.spawnSingleCoin();
     }
 
-    // Temporizador para validar la cantidad de monedas cada segundo
+    // Cada segundo: rellenar monedas y limpiar lo que salió de pantalla
     this.time.addEvent({
-      delay: 1000, // Cada segundo
+      delay: 1000,
       callback: this.checkAndSpawnCoins,
       callbackScope: this,
       loop: true,
     });
 
     // A los 4 segundos, crea 2 monedas más
-    this.time.addEvent({
-      delay: 4000,
-      callback: () => {
-        for (let i = 0; i < 2; i++) {
-          this.spawnSingleCoin();
-        }
-      },
-      callbackScope: this,
-      loop: false,
+    this.time.delayedCall(4000, () => {
+      for (let i = 0; i < 2; i++) {
+        this.spawnSingleCoin();
+      }
     });
 
     // Temporizador para generar obstáculos
@@ -168,7 +143,7 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
     });
 
     // Temporizador principal (cuenta atrás)
-    this.timer = this.time.addEvent({
+    this.time.addEvent({
       delay: 1000,
       callback: this.updateTimer,
       callbackScope: this,
@@ -177,6 +152,10 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
   }
 
   update() {
+    if (this.isOver) {
+      return;
+    }
+
     // Movimiento del jugador
     if (this.cursors.left.isDown) {
       this.player.setVelocityX(-200);
@@ -188,72 +167,40 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
 
     // Fondo infinito (movimiento vertical)
     this.backgroundTile.tilePositionY -= this.speedScreen;
-
-    // Condición para ganar o perder si el jugador llega arriba (y < 0)
-    if (this.player.y < 0) {
-      if (this.score >= 10) {
-        this.scene.stop("InfiniteBackgroundScene");
-        this.scene.start("gameOver", { resultado: "ganaste", score: this.score });
-      } else {
-        this.scene.stop("InfiniteBackgroundScene");
-        this.scene.start("gameOver", { resultado: "perdiste", score: this.score });
-      }
-    }
   }
 
-  // Generar UNA sola moneda (y controlar que no superen 5)
+  randomX() {
+    return Phaser.Math.Between(50, this.scale.width - 50);
+  }
+
+  // Generar UNA sola moneda (sin superar el máximo)
   spawnSingleCoin() {
-    if (this.coins.countActive(true) < 5) {
-      const x = Phaser.Math.Between(50, this.sys.canvas.width - 50);
-  
-      const coin = this.coins.create(x, 0, "coin").setScale(0.5);
-  
-      coin.setVelocityY(Phaser.Math.Between(100, 150));
-      coin.setCollideWorldBounds(false);
-      coin.setBounce(0);
-      coin.checkWorldBounds = true; // Permitir disparar eventos al salir del mundo
-      coin.outOfBoundsKill = true; // Marca para eliminar automáticamente
-  
-      // Listener para eliminar monedas al salir de los límites
-      coin.body.onWorldBounds = true;
-      coin.setInteractive(); // Asegura que se pueda eliminar bien
-      coin.on("worldbounds", () => {
-        coin.destroy(); // Elimina la moneda
-      });
+    if (this.coins.countActive(true) >= MAX_COINS) {
+      return;
     }
+    const coin = this.coins.create(this.randomX(), 0, "coin").setScale(0.5);
+    coin.setVelocityY(Phaser.Math.Between(100, 150));
   }
 
-  // Genera un obstáculo "normal"
+  // Genera un obstáculo "normal" (gota)
   spawnObstacle() {
-    const x = Phaser.Math.Between(50, this.sys.canvas.width - 50);
-    const obstacle = this.obstacles.create(x, 0, "obstacle").setScale(0.5);
+    const obstacle = this.obstacles.create(this.randomX(), 0, "obstacle").setScale(0.5);
     obstacle.setVelocityY(200);
-    obstacle.checkWorldBounds = true;
-    obstacle.outOfBoundsKill = true;
   }
 
-  // Generar obstáculos lentos
+  // Ramitas: caen rápido (fase final)
   spawnSlowObstacle() {
-    const x = Phaser.Math.Between(50, this.sys.canvas.width - 50);
-    const slowObstacle = this.slowObstacles.create(x, 0, "slowObstacle").setScale(0.5);
-
-    // Velocidad más rápida para el "obstáculo lento" (parece irónico, pero ajusta a tu gusto)
+    const slowObstacle = this.slowObstacles
+      .create(this.randomX(), 0, "slowObstacle")
+      .setScale(0.5);
     slowObstacle.setVelocityY(400);
-
-    slowObstacle.checkWorldBounds = true;
-    slowObstacle.outOfBoundsKill = true;
   }
 
-  // Generar obstáculos tipo "hoja"
+  // Hojas: caen despacio con movimiento ondulante
   spawnLeafObstacle() {
-    const x = Phaser.Math.Between(50, this.sys.canvas.width - 50);
-    const leaf = this.leafObstacles.create(x, 0, "leafObstacle").setScale(0.4);
-
+    const leaf = this.leafObstacles.create(this.randomX(), 0, "leafObstacle").setScale(0.4);
     leaf.setVelocityY(60);
-    leaf.checkWorldBounds = true;
-    leaf.outOfBoundsKill = true;
 
-    // Movimiento ondulante
     this.tweens.add({
       targets: leaf,
       x: {
@@ -268,61 +215,63 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
 
   // Al chocar con obstáculo
   hitObstacle(player, obstacle) {
-    this.hitSound.play(); // Reproduce el sonido de golpe
+    if (this.isOver) {
+      return;
+    }
+
+    this.hitSound.play();
     obstacle.destroy();
     this.lives--;
-    player.setVelocity(0); 
+    player.setVelocity(0);
 
-    if (this.lives >= 0) {
+    if (this.hearts[this.lives]) {
       this.hearts[this.lives].destroy();
     }
 
     if (this.lives <= 0) {
-      this.muerte.play();
-      this.scene.stop("InfiniteBackgroundScene");
-      this.scene.start("gameOver", { resultado: "perdiste", score: this.score });
+      this.finish("gameOver", "perdiste");
     }
   }
 
   checkAndSpawnCoins() {
-    const currentCoins = this.coins.countActive(true);
-    if (currentCoins < this.maxCoins) {
-      const coinsToSpawn = this.maxCoins - currentCoins;
-      for (let i = 0; i < coinsToSpawn; i++) {
-        this.spawnSingleCoin();
-      }
+    const missing = MAX_COINS - this.coins.countActive(true);
+    for (let i = 0; i < missing; i++) {
+      this.spawnSingleCoin();
     }
-  
-    // Revisión extra: eliminar monedas fuera de los límites (si es necesario)
-    this.coins.getChildren().forEach((coin) => {
-      if (coin.y > this.sys.canvas.height) {
-        coin.destroy();
-      }
+
+    // Eliminar monedas y obstáculos que ya salieron por abajo
+    const bottom = this.scale.height + 50;
+    [this.coins, this.obstacles, this.slowObstacles, this.leafObstacles].forEach((group) => {
+      group.getChildren().slice().forEach((child) => {
+        if (child.y > bottom) {
+          child.destroy();
+        }
+      });
     });
   }
 
   // Al recolectar moneda
   collectCoin(player, coin) {
-    this.coinSound.play(); // Reproduce el sonido de recoger moneda
+    this.coinSound.play();
     coin.destroy();
     this.score++;
     this.scoreText.setText("Frutos: " + this.score);
-
-    // Crea una moneda nueva (si no alcanzamos las 5)
-    if (this.coins.countActive(true) < 5) {
-      this.spawnSingleCoin();
-    }
+    this.spawnSingleCoin();
   }
 
   // Se llama cada segundo para reducir el tiempo
   updateTimer() {
+    if (this.isOver) {
+      return;
+    }
+
     this.timeLimit--;
     this.timerText.setText(`Tiempo: ${this.timeLimit}`);
 
-    // 1) Primer tercio
-    if (this.timeLimit === this.firstThird && !this.slowObstaclesCreated) {
+    // Cuando quedan 2/3 del tiempo: aparecen las hojas
+    if (this.timeLimit === this.secondThird && !this.leafObstaclesActive) {
+      this.leafObstaclesActive = true;
       this.speedScreen = 0.6;
-      this.slowObstaclesCreated = true;
       this.time.addEvent({
         delay: 1500,
         callback: this.spawnLeafObstacle,
@@ -331,9 +280,9 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
       });
     }
 
-    // 2) Segundo tercio
-    if (this.timeLimit === this.secondThird && !this.secondMechanicActive) {
-      this.secondMechanicActive = true;
+    // Cuando queda 1/3 del tiempo: aparecen las ramitas
+    if (this.timeLimit === this.firstThird && !this.slowObstaclesActive) {
+      this.slowObstaclesActive = true;
       this.speedScreen = 1;
       this.time.addEvent({
         delay: 1500,
@@ -345,46 +294,15 @@ export class InfiniteBackgroundScene extends Phaser.Scene {
 
     // Si el tiempo se acaba
     if (this.timeLimit <= 0) {
-      this.time.removeAllEvents();
-
-      if (this.score >= 10) {
-        this.scene.stop("InfiniteBackgroundScene");
-        this.scene.start("endGame", { resultado: "ganaste", score: this.score });
-      } else {
-        this.scene.stop("InfiniteBackgroundScene");
-        this.scene.start("endGame", { resultado: "perdiste", score: this.score });
-      }
+      const resultado = this.score >= SCORE_TO_WIN ? "ganaste" : "perdiste";
+      this.finish("endGame", resultado);
     }
   }
 
-  
-  // Reinicia la escena y variables
-  resetGame() {
-    this.score = 0;
-    this.scoreText.setText("Frutos: 0");
-    this.lives = 3;
-    this.speedScreen = 0.2;
-
-    // Reiniciamos temporizador
-    this.timeLimit = 10;
-    this.firstThird = Math.floor(this.timeLimit / 3);
-    this.secondThird = Math.floor((2 * this.timeLimit) / 3);
-
-    // Reset de flags
-    this.slowObstaclesCreated = false;
-    this.secondMechanicActive = false;
-
-    this.timerText.setText(`Tiempo: ${this.timeLimit}`);
-
-    this.timer.remove(false);
-    this.timer = this.time.addEvent({
-      delay: 1000,
-      callback: this.updateTimer,
-      callbackScope: this,
-      loop: true,
-    });
-
-    this.scene.restart();
+  finish(sceneKey, resultado) {
+    this.isOver = true;
+    this.time.removeAllEvents();
+    this.scene.start(sceneKey, { resultado, score: this.score });
   }
 }
 

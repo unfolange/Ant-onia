@@ -11,6 +11,8 @@ import endGame from "./endGame.js"; // Cambia "gameSceneame" al nombre correcto
 
 var config = {
   type: Phaser.AUTO,
+  width: 1000,
+  height: 800,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

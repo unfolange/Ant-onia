@@ -1,12 +1,12 @@
 {
-  "homepage": "http://unfolange.github.io/christmasadventure",
+  "homepage": "https://unfolange.github.io/Ant-onia",
   "name": "ant-onia",
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
   "scripts": {
     "predeploy": "npm install",
-    "deploy": "gh-pages -d build",
+    "deploy": "gh-pages -d . -s \"{index.html,src/**,assets/**,sounds/**}\"",
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js"
   },

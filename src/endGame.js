@@ -1,3 +1,6 @@
+// Frutos necesarios para ganar (el mismo criterio que usa InfiniteBackgroundScene)
+export const SCORE_TO_WIN = 10;
+
 export class endGame extends Phaser.Scene {
     constructor() {
         super({ key: 'endGame' });
@@ -5,12 +8,6 @@ export class endGame extends Phaser.Scene {
 
     init(data) {
         this.currentScore = data.score || 0;
-        this.storedHighScore = localStorage.getItem('highScore') || 0;
-
-        if (this.currentScore > this.storedHighScore) {
-            localStorage.setItem('highScore', this.currentScore);
-        }
-        this.storedHighScore = localStorage.getItem('highScore') || 0;
     }
 
     preload() {
@@ -23,38 +20,35 @@ export class endGame extends Phaser.Scene {
 
     create() {
         this.sound.stopAll();
-        this.add.image(500, 360, 'endgame').setScale(1);
+        this.add.image(500, 400, 'endgame').setScale(1.05);
 
-        this.timer = this.time.addEvent({
-            delay: 2000,
-            callback: this.changeBackground,
-            callbackScope: this,
-            loop: true,
-          });
+        this.time.delayedCall(2000, this.showResult, [], this);
 
-            // Animación de vuelo
-        this.anims.create({
-            key: "fly",
-            frames: this.anims.generateFrameNumbers("Fly_Antonia", {
-            start: 0,
-            end: 14,
-            }),
-            frameRate: 6,
-            repeat: -1,
-        });
-    
+        // Animación de vuelo (compartida con InfiniteBackgroundScene)
+        if (!this.anims.exists("fly")) {
+            this.anims.create({
+                key: "fly",
+                frames: this.anims.generateFrameNumbers("Fly_Antonia", {
+                    start: 0,
+                    end: 14,
+                }),
+                frameRate: 6,
+                repeat: -1,
+            });
+        }
+
         // Jugador
         this.player = this.physics.add
-            .sprite(this.sys.canvas.width / 2, this.sys.canvas.height - 200, "Fly_Antonia")
+            .sprite(this.scale.width / 2, this.scale.height - 200, "Fly_Antonia")
             .setScale(0.5);
         this.player.setCollideWorldBounds(true);
         this.player.play("fly", true);
     }
 
-    changeBackground(){
-        if (this.currentScore > 10) {
+    showResult() {
+        if (this.currentScore >= SCORE_TO_WIN) {
             this.scene.start("gameOverWin", { score: this.currentScore });
-        }else{
+        } else {
             this.scene.start("gameOver", { score: this.currentScore });
         }
     }

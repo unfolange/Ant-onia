@@ -25,7 +25,6 @@ export class gameScene extends Phaser.Scene {
     });
     this.load.audio("forestSound", "sounds/cool.mp3"); // Asegúrate de usar la ruta correcta
     this.load.audio("hitSound", "sounds/Golpe.mp3"); // Sonido para golpe
-    this.load.audio("muerte", "sounds/Muerte.mp3"); // Sonido para caundo muere
     this.load.image("heart", "assets/Face.png"); 
   }
 
@@ -35,8 +34,9 @@ export class gameScene extends Phaser.Scene {
 
   create() {
     this.sound.stopAll();
+    this.isDead = false;
+    this.invulnerable = false;
     this.hitSound = this.sound.add("hitSound");
-    this.muerte = this.sound.add("muerte");
     // Fondo infinito
     // this.add.image(400, 300, "background");
     this.physics.world.gravity.y = 300;
@@ -74,20 +74,20 @@ export class gameScene extends Phaser.Scene {
       callbackScope: this,
       loop: true,
     });
-    this.anims.create({
+    if (!this.anims.exists("right")) this.anims.create({
       key: "right",
       frames: this.anims.generateFrameNumbers("dude", { start: 0, end: 7 }),
       frameRate: 10,
       repeat: -1,
     });
 
-    this.anims.create({
+    if (!this.anims.exists("turn")) this.anims.create({
       key: "turn",
       frames: [{ key: "dude", frame: 8 }],
       frameRate: 20,
     });
 
-    this.anims.create({
+    if (!this.anims.exists("left")) this.anims.create({
       key: "left",
       frames: this.anims.generateFrameNumbers("dude", { start: 9, end: 16 }),
       frameRate: 10,
@@ -104,9 +104,9 @@ export class gameScene extends Phaser.Scene {
     this.physics.add.collider(this.player, this.platforms);
     this.physics.add.collider(this.burbles, this.platforms);
     this.physics.add.collider(this.bugs, this.platforms);
-    this.physics.add.collider(
-      this.bugs,
+    this.physics.add.overlap(
       this.player,
+      this.bugs,
       this.onPlayerCollision,
       null,
       this
@@ -128,14 +128,12 @@ export class gameScene extends Phaser.Scene {
     //   this
     // );
 
-    // Reproduce el sonido de fondo en loop
-    if (!this.forestSound) {
-      this.forestSound = this.sound.add("forestSound", {
-        loop: true,
-        volume: 0.2,
-      });
-      this.forestSound.play();
-    }
+    // Reproduce el sonido de fondo en loop (también al reintentar)
+    this.forestSound = this.sound.add("forestSound", {
+      loop: true,
+      volume: 0.2,
+    });
+    this.forestSound.play();
   }
 
   update() {
@@ -167,18 +165,19 @@ export class gameScene extends Phaser.Scene {
     } else if (this.buble.body.velocity.x < 0) {
       this.buble.setVelocityX(this.buble.body.velocity.x * 0.98); // Desacelerar
     }
-    if (this.buble.x >= 950) {
-      // Límite izquierdo o derecho
+    if (this.buble.x >= this.scale.width - 50) {
+      // La burbuja llegó al borde derecho: siguiente nivel
       if (this.forestSound) {
         this.forestSound.stop();
       }
       this.scene.start("gameScene2", { lives: this.lives });
+      return;
     }
 
     if (this.buble.x <= 20) {
       // Verifica si la burbuja toca e lado izquierdo
       this.buble.setVelocityX(0); // Detén su movimiento horizontal
-      this.buble.x = 0; // Asegúrate de que no atraviese el borde
+      this.buble.x = 20; // Asegúrate de que no atraviese el borde
     }
   }
 
@@ -193,18 +192,39 @@ export class gameScene extends Phaser.Scene {
       this.buble.setVelocityX(-200); // Empuja hacia la izquierda
     }
   }
-  onPlayerCollision() {
+  onPlayerCollision(player, bug) {
+    // Ignorar golpes mientras dura la invulnerabilidad o si ya perdió
+    if (this.invulnerable || this.isDead) {
+      return;
+    }
+
+    bug.destroy();
     this.hitSound.play(); // Reproduce el sonido de golpe
     this.lives--;
 
-    if (this.lives >= 0) {
+    if (this.hearts[this.lives]) {
       this.hearts[this.lives].destroy();
     }
 
     if (this.lives <= 0) {
-      this.muerte.play();
+      this.isDead = true;
       this.scene.start("gameOver", { resultado: "perdiste", score: 0 });
+      return;
     }
+
+    // Un segundo de invulnerabilidad con parpadeo
+    this.invulnerable = true;
+    this.tweens.add({
+      targets: this.player,
+      alpha: 0.3,
+      duration: 100,
+      yoyo: true,
+      repeat: 4,
+      onComplete: () => {
+        this.player.setAlpha(1);
+        this.invulnerable = false;
+      },
+    });
   }
   createInitialPlatforms() {
     this.platforms.create(500, 780, "ground").setScale(3).refreshBody();
@@ -220,7 +240,7 @@ export class gameScene extends Phaser.Scene {
 
   spawnBug() {
     const bug = this.bugs.create(
-      Phaser.Math.Between(0, 750),
+      Phaser.Math.Between(0, this.scale.width - 50),
       Phaser.Math.Between(0, 300),
       "bug"
     );
@@ -234,7 +254,6 @@ export class gameScene extends Phaser.Scene {
     bug.body.setAllowGravity(false); // Desactiva la gravedad para el insecto
   }
 
-  // Reinicia la escena y variables
 }
 
 export default gameScene;
